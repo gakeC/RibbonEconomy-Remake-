@@ -1,6 +1,5 @@
 package io.github.ilongake.ribboneconomy.feature.jobs.farmer;
 
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -24,7 +23,7 @@ public class FarmerStation {
                     .add(record.x(), record.y(), record.z())
                     .getBlock();
             if (block.getType() != record.material()) {
-                Bukkit.getLogger().info("false");
+                // デバッグログ除去済み（以前はここで毎回 "false" を出力していた）
                 return false;
             }
         }

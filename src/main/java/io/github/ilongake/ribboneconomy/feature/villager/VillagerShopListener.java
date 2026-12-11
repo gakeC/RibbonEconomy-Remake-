@@ -2,6 +2,7 @@ package io.github.ilongake.ribboneconomy.feature.villager;
 
 import io.github.ilongake.ribboneconomy.core.DataManager;
 import io.github.ilongake.ribboneconomy.core.EconomyService;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
@@ -12,6 +13,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
 
 public class VillagerShopListener implements Listener {
 
@@ -232,6 +234,29 @@ public class VillagerShopListener implements Listener {
                     Material.NETHERITE_INGOT,
                     1,
                     1_000_000
+            );
+
+            return;
+        }
+
+        /*
+         * =========================
+         * 衰弱の弓（特殊武器）
+         *
+         * 目印: 衰弱の弓販売追加済み（NPCショップ版）
+         *
+         * 1個固定
+         * 500,000円
+         * 実物は SpecialWeapon プラグインの
+         * 正規品が渡される
+         * =========================
+         */
+
+        if (material
+                == Material.BOW) {
+
+            buyWitherBow(
+                    player
             );
 
             return;
@@ -462,6 +487,227 @@ public class VillagerShopListener implements Listener {
                         + String.format(
                         "%,.0f",
                         price
+                )
+                        + "円"
+        );
+
+        player.sendMessage(
+                ChatColor.AQUA
+                        + "残高: "
+                        + String.format(
+                        "%,.0f",
+                        economy.getBalance(
+                                player.getUniqueId()
+                        )
+                )
+                        + "円"
+        );
+    }
+
+
+    /*
+     * =========================
+     * 衰弱の弓（特殊武器）購入処理
+     *
+     * 目印: 衰弱の弓販売追加済み（NPCショップ版）
+     *
+     * 価格を変えるときは
+     * VillagerShopGUI 側の表示価格と
+     * ここの WITHER_BOW_PRICE を
+     * 両方変更すること。
+     * =========================
+     */
+
+    private static final double WITHER_BOW_PRICE =
+            500_000;
+
+
+    private void buyWitherBow(
+            Player player
+    ) {
+
+        /*
+         * =========================
+         * SpecialWeapon の確認
+         *
+         * 未導入・無効の場合は
+         * お金を引かずに販売中止
+         * =========================
+         */
+
+        Plugin specialWeapon =
+                Bukkit.getPluginManager()
+                        .getPlugin(
+                                "SpecialWeapon"
+                        );
+
+        if (specialWeapon == null
+                || !specialWeapon.isEnabled()) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "特殊武器は現在購入できません"
+            );
+
+            return;
+        }
+
+
+        double balance =
+                economy.getBalance(
+                        player.getUniqueId()
+                );
+
+        /*
+         * =========================
+         * お金が足りない
+         * =========================
+         */
+
+        if (balance < WITHER_BOW_PRICE) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "お金が足りません！"
+            );
+
+            player.sendMessage(
+                    ChatColor.YELLOW
+                            + "必要な金額: "
+                            + String.format(
+                            "%,.0f",
+                            WITHER_BOW_PRICE
+                    )
+                            + "円"
+            );
+
+            player.sendMessage(
+                    ChatColor.YELLOW
+                            + "現在の所持金: "
+                            + String.format(
+                            "%,.0f",
+                            balance
+                    )
+                            + "円"
+            );
+
+            return;
+        }
+
+
+        /*
+         * =========================
+         * インベントリに空きがあるか確認
+         * =========================
+         */
+
+        if (player.getInventory()
+                .firstEmpty()
+                == -1) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "インベントリに空きがありません！"
+            );
+
+            return;
+        }
+
+
+        /*
+         * =========================
+         * お金を引く
+         * =========================
+         */
+
+        if (!economy.withdraw(
+                player.getUniqueId(),
+                WITHER_BOW_PRICE
+        )) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "購入に失敗しました"
+            );
+
+            return;
+        }
+
+
+        /*
+         * =========================
+         * SpecialWeapon の正規品を渡す
+         *
+         * コンソールから
+         * sw give weapon wither_bow <プレイヤー名>
+         * を実行する
+         * =========================
+         */
+
+        boolean delivered;
+
+        try {
+
+            delivered =
+                    Bukkit.dispatchCommand(
+                            Bukkit.getConsoleSender(),
+                            "sw give weapon wither_bow "
+                                    + player.getName()
+                    );
+
+        } catch (Exception exception) {
+
+            delivered = false;
+        }
+
+
+        /*
+         * =========================
+         * 受け渡しに失敗したら全額返金
+         * =========================
+         */
+
+        if (!delivered) {
+
+            economy.deposit(
+                    player.getUniqueId(),
+                    WITHER_BOW_PRICE
+            );
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "購入に失敗しました（返金済み）"
+            );
+
+            return;
+        }
+
+
+        /*
+         * =========================
+         * 購入成功メッセージ
+         * =========================
+         */
+
+        player.sendMessage(
+                ChatColor.GREEN
+                        + "購入しました！"
+        );
+
+        player.sendMessage(
+                ChatColor.YELLOW
+                        + "商品: "
+                        + "衰弱の弓"
+                        + " ×"
+                        + 1
+        );
+
+        player.sendMessage(
+                ChatColor.GOLD
+                        + "支払い: "
+                        + String.format(
+                        "%,.0f",
+                        WITHER_BOW_PRICE
                 )
                         + "円"
         );

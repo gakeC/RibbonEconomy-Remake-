@@ -8,6 +8,9 @@ authors:
 description: RPG Economy Plugin
 
 commands:
+  syovu:          # ← キーを syovu に変える
+    description: オーナーボスダンジョン
+    usage: /syovu dungeon <1-4>
 
   money:
     description: 自分の所持金を確認します
@@ -46,6 +49,27 @@ commands:
     description: 農家マーケットを開きます
     usage: /market
 
+  mission:
+    description: ミッションシステム
+    usage: /mission
+    aliases:
+      - ms
+
+  shop:
+   description: ブロックショップを開きます
+   usage: /shop
+
+  keiba:
+    description: 競馬（レース一覧・出馬表・馬券購入）
+    usage: /keiba [mybets|admin ...]
+  permissions:
+    ribboneconomy.keiba.admin:
+      description: 競馬の管理者コマンド（レース作成・コース設定など）
+      default: op
+
+  build:
+    description: ビルド（パーティ）機能
+    usage: /build
 
 permissions:
 

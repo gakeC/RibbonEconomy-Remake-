@@ -2,7 +2,6 @@ package io.github.ilongake.ribboneconomy.feature.jobs.farmer;
 
 import io.github.ilongake.ribboneconomy.feature.jobs.JobManager;
 import io.github.ilongake.ribboneconomy.feature.jobs.JobType;
-import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -36,12 +35,12 @@ public class FarmerListener implements Listener {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         if (!farmerStation.match(target.getLocation())){
-            Bukkit.getLogger().info("not Match");
             return;
         }
         if (jobs.getJob(player.getUniqueId()) != JobType.FARMER){return;}
         if (!(jobs.getJobLevel(player.getUniqueId(),JobType.FARMER) >= UNLOCK_LEVEL)){
-            Bukkit.getLogger().info("Level:" + jobs.getJobLevel(player.getUniqueId(),JobType.FARMER));
+            player.sendMessage("§c料理台は農家Lv" + UNLOCK_LEVEL + "で使えます（現在Lv"
+                    + jobs.getJobLevel(player.getUniqueId(),JobType.FARMER) + "）");
             return;
         }
         event.setCancelled(true);

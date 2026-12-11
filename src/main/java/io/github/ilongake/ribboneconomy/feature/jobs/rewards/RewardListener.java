@@ -23,7 +23,6 @@ public class RewardListener implements Listener {
     private final EconomyService economy;
     private final RewardManager rewards;
     private final JobManager jobManager;
-    private final Map<Material, Double> miningRewards;
     private final Map<Material, Double> farmingRewards;
     private final Map<Material, Double> lumberjackRewards;
     private final Map<EntityType, Double> hunterRewards;
@@ -37,8 +36,6 @@ public class RewardListener implements Listener {
         this.economy = economy;
         this.rewards = rewards;
         this.jobManager = jobManager;
-        // 採掘師の報酬
-        this.miningRewards = rewards.getBreakReward(JobType.MINER);
         // 農家の報酬
         this.farmingRewards = rewards.getBreakReward(JobType.FARMER);
         // 木こりの報酬
@@ -75,22 +72,6 @@ public class RewardListener implements Listener {
 
         Material material =
                 block.getType();
-
-        // =========================
-        // 採掘師
-        // =========================
-
-        if (job
-                == JobType.MINER) {
-
-            handleMining(
-                    player,
-                    block,
-                    material
-            );
-
-            return;
-        }
 
         // =========================
         // 農家
@@ -139,128 +120,6 @@ public class RewardListener implements Listener {
         }
         EntityType entityType = event.getEntity().getType();
         handleHunter(player,entityType);
-    }
-
-    /**
-     * =========================
-     * 採掘師の処理
-     * =========================
-     */
-    private void handleMining(
-            Player player,
-            Block block,
-            Material material
-    ) {
-
-        Double rewardPerItem =
-                miningRewards.get(material);
-
-        if (rewardPerItem == null) {
-            return;
-        }
-
-        ItemStack tool =
-                player.getInventory()
-                        .getItemInMainHand();
-
-        // =========================
-        // シルクタッチなら報酬なし
-        // =========================
-
-        if (tool.containsEnchantment(
-                Enchantment.SILK_TOUCH
-        )) {
-
-            return;
-        }
-
-        // =========================
-        // 実際のドロップ数を取得
-        // =========================
-
-        int dropAmount = 0;
-
-        for (ItemStack drop :
-                block.getDrops(
-                        tool,
-                        player
-                )) {
-
-            dropAmount +=
-                    drop.getAmount();
-        }
-
-        if (dropAmount <= 0) {
-            return;
-        }
-
-        // =========================
-        // 報酬計算
-        // =========================
-
-        double totalReward =
-                rewardPerItem
-                        * dropAmount;
-
-        economy.deposit(player.getUniqueId(),totalReward);
-
-        int oldLevel =
-                jobManager.getJobLevel(
-                        player.getUniqueId(),
-                        JobType.MINER
-                );
-
-        jobManager.addJobProgress(
-                player.getUniqueId(),
-                JobType.MINER,
-                dropAmount
-        );
-
-        int newLevel =
-                jobManager.getJobLevel(
-                        player.getUniqueId(),
-                        JobType.MINER
-                );
-
-
-        // =========================
-        // 通知
-        // =========================
-
-        player.sendMessage(
-                "§a採掘報酬: §e+"
-                        + totalReward
-                        + "円 §7("
-                        + dropAmount
-                        + "個)"
-        );
-        // =========================
-        // レベルアップ通知
-        // =========================
-
-        if (newLevel > oldLevel) {
-
-            player.sendMessage("");
-
-            player.sendMessage(
-                    "§6§l職業レベルアップ！"
-            );
-
-            player.sendMessage(
-                    "§e採掘師 §fLv."
-                            + oldLevel
-                            + " §7→ §aLv."
-                            + newLevel
-            );
-
-            player.sendMessage(
-                    "§7採掘師としての活動を続けて"
-                            + "さらにレベルを上げよう！"
-            );
-
-            player.sendMessage("");
-        }
-
     }
 
     /**
@@ -471,6 +330,28 @@ public class RewardListener implements Listener {
         economy.deposit(player.getUniqueId(),totalReward);
 
         // =========================
+        // 進捗（レベル）
+        // =========================
+
+        int oldLevel =
+                jobManager.getJobLevel(
+                        player.getUniqueId(),
+                        JobType.LUMBERJACK
+                );
+
+        jobManager.addJobProgress(
+                player.getUniqueId(),
+                JobType.LUMBERJACK,
+                dropAmount
+        );
+
+        int newLevel =
+                jobManager.getJobLevel(
+                        player.getUniqueId(),
+                        JobType.LUMBERJACK
+                );
+
+        // =========================
         // 通知
         // =========================
 
@@ -481,11 +362,67 @@ public class RewardListener implements Listener {
                         + dropAmount
                         + "個)"
         );
+
+        // =========================
+        // レベルアップ通知
+        // =========================
+
+        if (newLevel > oldLevel) {
+
+            player.sendMessage("");
+
+            player.sendMessage(
+                    "§6§l職業レベルアップ！"
+            );
+
+            player.sendMessage(
+                    "§e木こり §fLv."
+                            + oldLevel
+                            + " §7→ §aLv."
+                            + newLevel
+            );
+
+            player.sendMessage(
+                    "§7木こりとしての活動を続けて"
+                            + "さらにレベルを上げよう！"
+            );
+
+            player.sendMessage("");
+        }
     }
 
     private void handleHunter(Player killer,EntityType target){
-        double reward = hunterRewards.get(target);
+        Double reward = hunterRewards.get(target);
+
+        // 報酬設定がないモブは無視
+        if (reward == null) {
+            return;
+        }
+
         economy.deposit(killer,reward);
+
+        // =========================
+        // 進捗（レベル）：1キルで+1
+        // =========================
+
+        int oldLevel =
+                jobManager.getJobLevel(
+                        killer.getUniqueId(),
+                        JobType.HUNTER
+                );
+
+        jobManager.addJobProgress(
+                killer.getUniqueId(),
+                JobType.HUNTER,
+                1
+        );
+
+        int newLevel =
+                jobManager.getJobLevel(
+                        killer.getUniqueId(),
+                        JobType.HUNTER
+                );
+
         // メッセージ表示
         killer.sendMessage(
                 "§a[ハンター] §f"
@@ -494,6 +431,33 @@ public class RewardListener implements Listener {
                         + reward
                         + "円"
         );
+
+        // =========================
+        // レベルアップ通知
+        // =========================
+
+        if (newLevel > oldLevel) {
+
+            killer.sendMessage("");
+
+            killer.sendMessage(
+                    "§6§l職業レベルアップ！"
+            );
+
+            killer.sendMessage(
+                    "§e狩人 §fLv."
+                            + oldLevel
+                            + " §7→ §aLv."
+                            + newLevel
+            );
+
+            killer.sendMessage(
+                    "§7狩人としての活動を続けて"
+                            + "さらにレベルを上げよう！"
+            );
+
+            killer.sendMessage("");
+        }
     }
 
     /**

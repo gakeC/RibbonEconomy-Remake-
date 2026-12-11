@@ -8,12 +8,15 @@ import io.github.ilongake.ribboneconomy.feature.jobs.JobManager;
 import io.github.ilongake.ribboneconomy.feature.market.TradeCommand;
 import io.github.ilongake.ribboneconomy.feature.market.TradeGUI;
 import io.github.ilongake.ribboneconomy.feature.market.TradeManager;
+import io.github.ilongake.ribboneconomy.feature.mission.MissionCommand;
+import io.github.ilongake.ribboneconomy.feature.mission.MissionManager;
 import io.github.ilongake.ribboneconomy.feature.money.BalanceTopCommand;
 import io.github.ilongake.ribboneconomy.feature.money.ExchangeCommand;
 import io.github.ilongake.ribboneconomy.feature.money.MoneyCommand;
 import io.github.ilongake.ribboneconomy.feature.money.PayCommand;
 import io.github.ilongake.ribboneconomy.feature.quest.QuestCommand;
 import io.github.ilongake.ribboneconomy.feature.quest.QuestManager;
+import io.github.ilongake.ribboneconomy.feature.shop.ShopCommand;
 import io.github.ilongake.ribboneconomy.feature.slot.GiveSlotCommand;
 import io.github.ilongake.ribboneconomy.feature.slot.SlotService;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -23,6 +26,7 @@ public class CommandExecution {
     private final EconomyService economy;
     private final JobManager jobs;
     private final QuestManager quest;
+    private final MissionManager mission;
     private final DataManager data;
     private final SlotService slotService;
     private final TradeManager trade;
@@ -30,13 +34,14 @@ public class CommandExecution {
 
     public CommandExecution(
             JavaPlugin plugin, EconomyService economy, JobManager jobs, QuestManager quest,
-            DataManager data, SlotService slotService, TradeManager trade, TradeGUI tradeGUI
+            MissionManager mission, DataManager data, SlotService slotService, TradeManager trade, TradeGUI tradeGUI
 
     ) {
         this.plugin = plugin;
         this.economy = economy;
         this.jobs = jobs;
         this.quest = quest;
+        this.mission = mission;
         this.data = data;
         this.slotService = slotService;
         this.trade = trade;
@@ -44,6 +49,11 @@ public class CommandExecution {
     }
 
     public void setCommand(){
+
+        plugin.getCommand("mission").setExecutor(
+                new MissionCommand(mission)
+        );
+
         // =========================
         // 経済コマンド
         // =========================
@@ -77,7 +87,7 @@ public class CommandExecution {
 
         plugin.getCommand("jobadmin").setExecutor(
                 new JobAdminCommand(
-                        jobs,data
+                        jobs,data,plugin
                 )
         );
 
@@ -100,6 +110,12 @@ public class CommandExecution {
         plugin.getCommand("market").setExecutor(
                 new TradeCommand(
                         trade,tradeGUI
+                )
+        );
+        //shop
+        plugin.getCommand("shop").setExecutor(
+                new ShopCommand(
+                        plugin
                 )
         );
     }

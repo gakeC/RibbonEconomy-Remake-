@@ -10,11 +10,13 @@ import io.github.ilongake.ribboneconomy.feature.mainmenu.RPGMenuListener;
 import io.github.ilongake.ribboneconomy.feature.market.TradeGUI;
 import io.github.ilongake.ribboneconomy.feature.market.TradeListener;
 import io.github.ilongake.ribboneconomy.feature.market.TradeManager;
+import io.github.ilongake.ribboneconomy.feature.mission.MissionManager;
 import io.github.ilongake.ribboneconomy.feature.money.ExchangeGuiListener;
 import io.github.ilongake.ribboneconomy.feature.money.ExchangeService;
 import io.github.ilongake.ribboneconomy.feature.money.MoneyListener;
 import io.github.ilongake.ribboneconomy.feature.quest.QuestCreateListener;
 import io.github.ilongake.ribboneconomy.feature.quest.QuestManager;
+import io.github.ilongake.ribboneconomy.feature.shop.ShopListener;
 import io.github.ilongake.ribboneconomy.feature.slot.EconomyBridge;
 import io.github.ilongake.ribboneconomy.feature.slot.SlotMachineListener;
 import io.github.ilongake.ribboneconomy.feature.slot.SlotService;
@@ -28,6 +30,7 @@ public class ListenerExecution {
     private final JobManager jobs;
     private final RewardManager reward;
     private final QuestManager quest;
+    private final MissionManager mission;
     private final ExchangeService exchangeService;
     private final DataManager dataManager;
     private final SlotService slotService;
@@ -36,7 +39,7 @@ public class ListenerExecution {
 
     public ListenerExecution(
             JavaPlugin plugin, EconomyService economy, JobManager jobs,
-            RewardManager reward, QuestManager quest, DataManager dataManager,
+            RewardManager reward, QuestManager quest, MissionManager mission, DataManager dataManager,
             SlotService slotService, TradeManager trade, TradeGUI tradeGUI
     ) {
         this.plugin = plugin;
@@ -44,6 +47,7 @@ public class ListenerExecution {
         this.jobs = jobs;
         this.reward = reward;
         this.quest = quest;
+        this.mission = mission;
         this.exchangeService = new ExchangeService(economy);
         this.dataManager = dataManager;
         this.slotService = slotService;
@@ -70,7 +74,7 @@ public class ListenerExecution {
                         ),
                         plugin
                 );
-                
+
         //money
         plugin.getServer()
                 .getPluginManager()
@@ -139,6 +143,15 @@ public class ListenerExecution {
                         plugin,
                         tradeGUI,
                         trade
+                ),
+                plugin
+        );
+
+        //shop
+        plugin.getServer().getPluginManager().registerEvents(
+                new ShopListener(
+                        plugin,
+                        economy
                 ),
                 plugin
         );

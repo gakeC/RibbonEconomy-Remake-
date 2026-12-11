@@ -5,6 +5,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
 public class TradeCommand implements CommandExecutor {
@@ -76,7 +77,7 @@ public class TradeCommand implements CommandExecutor {
          * /market sell
          * ==========================================================
          *
-         * 出品にはファーマーLv.10以上が必要。
+         * 出品には全職業の合計レベル50以上が必要。
          */
 
         if (args[0].equalsIgnoreCase("sell")) {
@@ -119,6 +120,108 @@ public class TradeCommand implements CommandExecutor {
             Player player,
             String[] args
     ) {
+
+        /*
+         * ======================================================
+         * マーケット解放条件（全職業の合計レベル50以上）
+         * ======================================================
+         */
+        if (!tradeManager.isUnlocked(
+                player.getUniqueId()
+        )) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "マーケット出品は"
+                            + "全職業の合計レベル50以上で"
+                            + "解放されます（現在：合計"
+                            + tradeManager.getTotalJobLevel(
+                            player.getUniqueId()
+                    )
+                            + "）"
+            );
+
+            return;
+        }
+
+        /*
+         * 腐った肉は固定価格で即出品
+         * （個数・価格の入力なし、マーケットに並ぶ）
+         */
+
+        ItemStack handItem =
+                player.getInventory()
+                        .getItemInMainHand();
+
+        /*
+         * ショップ購入品は出品不可
+         */
+        if (tradeManager.isShopPurchased(handItem)) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "ショップで買ったアイテムは"
+                            + "マーケットに出品できません。"
+            );
+
+            return;
+        }
+
+        /*
+         * シュルカーボックスの中身に出品禁止アイテムが
+         * 入っていれば出品不可
+         */
+        if (handItem != null
+                && TradeManager.isShulkerBox(handItem.getType())
+                && TradeManager.containsUnlistableItem(handItem)) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "出品できないアイテムが"
+                            + "入っているため、"
+                            + "このシュルカーボックスは"
+                            + "出品できません。"
+            );
+
+            return;
+        }
+
+        if (handItem != null
+                && handItem.getType() == Material.ROTTEN_FLESH) {
+
+            TradeManager.Trade fleshTrade =
+                    tradeManager.createTrade(
+                            player.getUniqueId(),
+                            new ItemStack(
+                                    Material.ROTTEN_FLESH,
+                                    TradeManager.FLESH_UNIT_AMOUNT
+                            ),
+                            TradeManager.FLESH_UNIT_PRICE
+                    );
+
+            if (fleshTrade == null) {
+
+                player.sendMessage(
+                        ChatColor.RED
+                                + "腐った肉が"
+                                + TradeManager.FLESH_UNIT_AMOUNT
+                                + "個必要です。"
+                );
+
+                return;
+            }
+
+            player.sendMessage(
+                    ChatColor.GREEN
+                            + "腐った肉 "
+                            + TradeManager.FLESH_UNIT_AMOUNT
+                            + "個 を "
+                            + (long) TradeManager.FLESH_UNIT_PRICE
+                            + "円 で出品しました！"
+            );
+
+            return;
+        }
 
         /*
          * /market sell <個数> <価格>
@@ -236,7 +339,7 @@ public class TradeCommand implements CommandExecutor {
 
             player.sendMessage(
                     ChatColor.RED
-                            + "出品する作物を手に持ってください。"
+                            + "出品するアイテムを手に持ってください。"
             );
 
             return;
@@ -360,7 +463,7 @@ public class TradeCommand implements CommandExecutor {
 
         player.sendMessage(
                 ChatColor.GOLD
-                        + "========== 農家マーケット =========="
+                        + "========== マーケット =========="
         );
 
         player.sendMessage(
@@ -379,12 +482,12 @@ public class TradeCommand implements CommandExecutor {
                 ChatColor.YELLOW
                         + "/market sell <個数> <価格>"
                         + ChatColor.WHITE
-                        + " - 作物を出品"
+                        + " - アイテムを出品"
         );
 
         player.sendMessage(
                 ChatColor.GRAY
-                        + "※出品にはファーマーLv.10以上が必要です。"
+                        + "※出品には全職業の合計レベル50以上が必要です。"
         );
 
         player.sendMessage(

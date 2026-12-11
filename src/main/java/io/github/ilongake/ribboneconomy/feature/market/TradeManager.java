@@ -5,6 +5,9 @@ import io.github.ilongake.ribboneconomy.feature.jobs.JobManager;
 
 import io.github.ilongake.ribboneconomy.feature.jobs.JobType;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -21,6 +24,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.Random;
 
 public class TradeManager {
 
@@ -31,9 +38,16 @@ public class TradeManager {
      */
 
     /**
-     * 出品・最低保証売買が解放されるファーマーレベル
+     * マーケット（出品）が解放される全職業の合計レベル
      */
-    private static final int UNLOCK_LEVEL = 10;
+    private static final int MARKET_UNLOCK_TOTAL_LEVEL = 50;
+
+    /**
+     * ショップ購入品に付けられる出品禁止スタンプのPDCキー。
+     * シュルカーボックスの中身にこれが付いたアイテムがあれば出品不可。
+     */
+    private static final org.bukkit.NamespacedKey SHOP_PURCHASED_KEY =
+            new org.bukkit.NamespacedKey("ribboneconomy", "shop_purchased");
 
     /**
      * 最低価格
@@ -50,22 +64,6 @@ public class TradeManager {
      */
     private static final int MAX_AMOUNT = 64;
 
-    /**
-     * 最低保証価格が上昇するファーマーレベル
-     */
-    private static final int GUARANTEE_PRICE_UP_LEVEL = 40;
-
-    /**
-     * Lv.40以上の最低保証価格倍率
-     */
-    private static final double GUARANTEE_PRICE_MULTIPLIER = 1.25D;
-
-    /**
-     * 最低保証売買の基本価格
-     */
-    private static final Map<Material, Double> GUARANTEE_PRICES =
-            new HashMap<>();
-
     /*
      * ==========================================================
      * フィールド
@@ -79,6 +77,15 @@ public class TradeManager {
     private final JobManager jobManager;
 
     private final File file;
+
+    // ショップ購入品の目印キー
+    private final NamespacedKey shopPurchasedKey;
+
+    // 納品データ（週キー＋プレイヤーごとの納品数）
+    private final File deliveryFile;
+    private String deliveryWeek = "";
+    private final Map<UUID, Map<Material, Integer>> deliveryCounts =
+            new HashMap<>();
 
     private FileConfiguration config;
 
@@ -100,14 +107,21 @@ public class TradeManager {
         this.plugin = plugin;
         this.economy = economy;
         this.jobManager = jobManager;
+        this.shopPurchasedKey =
+                new NamespacedKey(plugin, "shop_purchased");
 
         this.file = new File(
                 plugin.getDataFolder(),
                 "farmer-trades.yml"
         );
 
-        initializeGuaranteePrices();
+        this.deliveryFile = new File(
+                plugin.getDataFolder(),
+                "deliveries.yml"
+        );
+
         loadTrades();
+        loadDeliveries();
     }
 
     /*
@@ -117,9 +131,35 @@ public class TradeManager {
      */
 
     /**
-     * ファーマーLv.10以上か確認。
+     * 全職業（MINER・FARMER・HUNTER・LUMBERJACK）の
+     * レベルの合計を取得する。
+     */
+    public int getTotalJobLevel(UUID uuid) {
+
+        if (uuid == null) {
+            return 0;
+        }
+
+        int total = 0;
+
+        for (JobType type : JobType.values()) {
+
+            if (type == JobType.NONE) {
+                continue;
+            }
+
+            total += jobManager.getJobLevel(uuid, type);
+        }
+
+        return total;
+    }
+
+    /**
+     * マーケット（出品）が解放されているか確認。
      *
-     * 出品・最低保証売買に使用する。
+     * 全職業の合計レベルが
+     * MARKET_UNLOCK_TOTAL_LEVEL 以上で解放される。
+     * 出品に使用する。
      */
     public boolean isUnlocked(UUID uuid) {
 
@@ -127,21 +167,18 @@ public class TradeManager {
             return false;
         }
 
-        if (jobManager.getJob(uuid) != JobType.FARMER) {
-            return false;
-        }
-
-        return jobManager.getJobLevel(
-                uuid,
-                JobType.FARMER
-        ) >= UNLOCK_LEVEL;
+        return getTotalJobLevel(uuid) >= MARKET_UNLOCK_TOTAL_LEVEL;
     }
 
 
     /**
-     * 最低保証売買を利用できるか。
+     * ユーザー間売買へ出品できるか。
+     *
+     * 全職業の合計レベルが
+     * MARKET_UNLOCK_TOTAL_LEVEL 以上なら解放。
+     * 購入は全員可能なので、ここでは見ない。
      */
-    public boolean canUseGuarantee(UUID uuid) {
+    public boolean canSell(UUID uuid) {
 
         return isUnlocked(uuid);
     }
@@ -159,6 +196,30 @@ public class TradeManager {
         }
 
         return economy.getBalance(uuid);
+    }
+
+    /**
+     * ショップで買ったアイテムかどうか
+     * （購入時に付いた目印で判定する）
+     */
+    public boolean isShopPurchased(
+            ItemStack item
+    ) {
+
+        if (item == null) {
+            return false;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+
+        if (meta == null) {
+            return false;
+        }
+
+        return meta.getPersistentDataContainer().has(
+                shopPurchasedKey,
+                PersistentDataType.BYTE
+        );
     }
 
     /*
@@ -185,10 +246,44 @@ public class TradeManager {
             return null;
         }
 
+        /*
+         * 出品は全職業の合計レベル50以上で解放
+         */
+        if (!canSell(seller)) {
+            return null;
+        }
+
         if (item == null
                 || item.getType().isAir()) {
 
             return null;
+        }
+
+        /*
+         * ショップで買ったアイテムは出品できない
+         */
+        if (isShopPurchased(item)) {
+            return null;
+        }
+
+        /*
+         * シュルカーボックスは中身ごと出品できるが、
+         * 出品禁止アイテムが入っていれば出品不可
+         */
+        if (isShulkerBox(item.getType())
+                && containsUnlistableItem(item)) {
+
+            return null;
+        }
+
+        /*
+         * 腐った肉は固定価格（64個 = 10,000円）に統一する
+         */
+        if (item.getType() == Material.ROTTEN_FLESH) {
+
+            item = item.clone();
+            item.setAmount(FLESH_UNIT_AMOUNT);
+            price = FLESH_UNIT_PRICE;
         }
 
         int amount = item.getAmount();
@@ -535,113 +630,106 @@ public class TradeManager {
         return true;
     }
 
-    private boolean isFarmerItem(
-            Material material
-    ) {
+    /*
+     * ==========================================================
+     * シュルカーボックス
+     * ==========================================================
+     */
+
+    /**
+     * シュルカーボックス（無色＋各色）かどうか。
+     */
+    public static boolean isShulkerBox(Material material) {
 
         if (material == null) {
             return false;
         }
 
-        return switch (material) {
+        return material.name().endsWith("SHULKER_BOX");
+    }
 
-            /*
-             * ======================================================
-             * 農作物
-             * ======================================================
-             */
+    /**
+     * シュルカーボックスの中身を取得する。
+     * シュルカーボックスでなければ空リスト。
+     */
+    public static List<ItemStack> getShulkerContents(ItemStack item) {
 
-            case WHEAT,
-                 WHEAT_SEEDS,
+        List<ItemStack> contents = new ArrayList<>();
 
-                 CARROT,
-                 POTATO,
+        if (item == null
+                || !isShulkerBox(item.getType())) {
 
-                 BEETROOT,
-                 BEETROOT_SEEDS,
+            return contents;
+        }
 
-                 NETHER_WART,
+        if (!(item.getItemMeta()
+                instanceof org.bukkit.inventory.meta.BlockStateMeta meta)) {
 
-                 PUMPKIN,
-                 PUMPKIN_SEEDS,
+            return contents;
+        }
 
-                 MELON,
-                 MELON_SLICE,
-                 MELON_SEEDS,
+        if (!(meta.getBlockState()
+                instanceof org.bukkit.block.ShulkerBox shulkerBox)) {
 
-                 SUGAR_CANE,
+            return contents;
+        }
 
-                 COCOA_BEANS,
+        for (ItemStack content :
+                shulkerBox.getInventory().getContents()) {
 
-                 CACTUS,
+            if (content == null
+                    || content.getType().isAir()) {
 
-                 SWEET_BERRIES,
-                 GLOW_BERRIES,
+                continue;
+            }
 
-                 RED_MUSHROOM,
-                 BROWN_MUSHROOM,
+            contents.add(content.clone());
+        }
 
-                 KELP,
-                 DRIED_KELP,
+        return contents;
+    }
 
-                 BAMBOO,
+    /**
+     * 出品禁止アイテムかどうか。
+     *
+     * ショップ購入品スタンプ（shop_purchased）が
+     * 付いているアイテムは出品できない。
+     */
+    public static boolean isUnlistableItem(ItemStack item) {
 
-                 TORCHFLOWER,
-                 TORCHFLOWER_SEEDS,
+        if (item == null
+                || item.getType().isAir()) {
 
-                 PITCHER_POD -> true;
+            return false;
+        }
 
+        if (!item.hasItemMeta()) {
+            return false;
+        }
 
-            /*
-             * ======================================================
-             * 食料
-             * ======================================================
-             */
+        return item.getItemMeta()
+                .getPersistentDataContainer()
+                .has(SHOP_PURCHASED_KEY);
+    }
 
-            case APPLE,
-                 BREAD,
+    /**
+     * シュルカーボックス自体、または中身に
+     * 出品禁止アイテムが含まれているか。
+     */
+    public static boolean containsUnlistableItem(ItemStack item) {
 
-                 BAKED_POTATO,
-                 POISONOUS_POTATO,
+        if (isUnlistableItem(item)) {
+            return true;
+        }
 
-                 BEETROOT_SOUP,
-                 MUSHROOM_STEW,
-                 RABBIT_STEW,
+        for (ItemStack content : getShulkerContents(item)) {
 
-                 COOKED_BEEF,
-                 COOKED_CHICKEN,
-                 COOKED_COD,
-                 COOKED_MUTTON,
-                 COOKED_PORKCHOP,
-                 COOKED_RABBIT,
-                 COOKED_SALMON,
+            if (isUnlistableItem(content)) {
+                return true;
+            }
+        }
 
-                 BEEF,
-                 CHICKEN,
-                 COD,
-                 MUTTON,
-                 PORKCHOP,
-                 RABBIT,
-                 SALMON,
-
-                 COOKIE,
-                 CAKE,
-
-                 PUMPKIN_PIE,
-
-                 GOLDEN_CARROT,
-                 GOLDEN_APPLE,
-
-                 CHORUS_FRUIT,
-
-                 HONEY_BOTTLE,
-
-                 SUSPICIOUS_STEW,
-
-                 ENCHANTED_GOLDEN_APPLE -> true;
-
-            default -> false;
-        };
+        return false;
     }
 
     /*
@@ -838,230 +926,262 @@ public class TradeManager {
 
     /*
      * ==========================================================
-     * 最低保証売買
+     * 腐った肉の固定価格出品（プレイヤー間売買）
      * ==========================================================
+     *
+     * 腐った肉は64個 = 10,000円 の固定価格でしか出品できない。
+     * 出品するとマーケットの商品一覧に並ぶ。
      */
 
-    private void initializeGuaranteePrices() {
+    public static final int FLESH_UNIT_AMOUNT = 64;
 
-        GUARANTEE_PRICES.clear();
+    public static final double FLESH_UNIT_PRICE = 10000.0D;
 
-        GUARANTEE_PRICES.put(Material.WHEAT, 5.0D);
-        GUARANTEE_PRICES.put(Material.WHEAT_SEEDS, 1.0D);
-        GUARANTEE_PRICES.put(Material.CARROT, 5.0D);
-        GUARANTEE_PRICES.put(Material.POTATO, 5.0D);
-        GUARANTEE_PRICES.put(Material.BEETROOT, 6.0D);
-        GUARANTEE_PRICES.put(Material.BEETROOT_SEEDS, 1.0D);
-        GUARANTEE_PRICES.put(Material.NETHER_WART, 15.0D);
-        GUARANTEE_PRICES.put(Material.PUMPKIN, 12.0D);
-        GUARANTEE_PRICES.put(Material.PUMPKIN_SEEDS, 1.0D);
-        GUARANTEE_PRICES.put(Material.MELON, 8.0D);
-        GUARANTEE_PRICES.put(Material.MELON_SLICE, 1.0D);
-        GUARANTEE_PRICES.put(Material.MELON_SEEDS, 1.0D);
-        GUARANTEE_PRICES.put(Material.SUGAR_CANE, 4.0D);
-        GUARANTEE_PRICES.put(Material.COCOA_BEANS, 8.0D);
-        GUARANTEE_PRICES.put(Material.CACTUS, 5.0D);
-        GUARANTEE_PRICES.put(Material.SWEET_BERRIES, 7.0D);
-        GUARANTEE_PRICES.put(Material.GLOW_BERRIES, 8.0D);
-        GUARANTEE_PRICES.put(Material.RED_MUSHROOM, 8.0D);
-        GUARANTEE_PRICES.put(Material.BROWN_MUSHROOM, 8.0D);
-        GUARANTEE_PRICES.put(Material.KELP, 3.0D);
-        GUARANTEE_PRICES.put(Material.DRIED_KELP, 5.0D);
-        GUARANTEE_PRICES.put(Material.BAMBOO, 4.0D);
-        GUARANTEE_PRICES.put(Material.TORCHFLOWER, 10.0D);
-        GUARANTEE_PRICES.put(Material.TORCHFLOWER_SEEDS, 2.0D);
-        GUARANTEE_PRICES.put(Material.PITCHER_POD, 15.0D);
-    }
+    /*
+     * ==========================================================
+     * 納品システム（週替わり）
+     * ==========================================================
+     *
+     * 毎週月曜に3品目の注文が切り替わる。
+     * プレイヤーごとに週の上限まで納品でき、単価×個数が支払われる。
+     * ショップ購入品や特殊アイテム（メタ付き）は納品できない。
+     */
 
-    public boolean hasGuaranteePrice(
-            Material material
+    public record DeliveryRequest(
+            Material material,
+            double price,
+            int cap
     ) {
-
-        if (material == null) {
-            return false;
-        }
-
-        return GUARANTEE_PRICES.containsKey(material);
     }
 
-    public double getGuaranteePrice(
+    // 納品プール（ここから毎週3品目）
+    private static final List<DeliveryRequest> DELIVERY_POOL = List.of(
+            new DeliveryRequest(Material.WHEAT, 25, 640),
+            new DeliveryRequest(Material.CARROT, 25, 640),
+            new DeliveryRequest(Material.POTATO, 25, 640),
+            new DeliveryRequest(Material.SUGAR_CANE, 15, 640),
+            new DeliveryRequest(Material.EGG, 20, 320),
+            new DeliveryRequest(Material.OAK_LOG, 20, 640),
+            new DeliveryRequest(Material.SPRUCE_LOG, 20, 640),
+            new DeliveryRequest(Material.PUMPKIN, 45, 320),
+            new DeliveryRequest(Material.MELON, 60, 320),
+            new DeliveryRequest(Material.COAL, 30, 320),
+            new DeliveryRequest(Material.RAW_IRON, 80, 320),
+            new DeliveryRequest(Material.RAW_GOLD, 120, 160),
+            new DeliveryRequest(Material.DIAMOND, 500, 64),
+            new DeliveryRequest(Material.EMERALD, 600, 64),
+            new DeliveryRequest(Material.BONE, 35, 320),
+            new DeliveryRequest(Material.STRING, 40, 320),
+            new DeliveryRequest(Material.GUNPOWDER, 90, 160)
+    );
+
+    /**
+     * 今週のキー（月曜の日付）
+     */
+    public String currentDeliveryWeek() {
+        return LocalDate.now()
+                .with(DayOfWeek.MONDAY)
+                .toString();
+    }
+
+    /**
+     * 今週の納品リスト（週が同じなら全員同じ3品目）
+     */
+    public List<DeliveryRequest> getWeeklyRequests() {
+
+        List<DeliveryRequest> shuffled =
+                new ArrayList<>(DELIVERY_POOL);
+
+        Collections.shuffle(
+                shuffled,
+                new Random(currentDeliveryWeek().hashCode())
+        );
+
+        return shuffled.subList(0, 3);
+    }
+
+    /**
+     * そのプレイヤーが今週納品した数
+     */
+    public int getDelivered(
             UUID uuid,
             Material material
     ) {
 
-        if (uuid == null
-                || material == null) {
+        refreshDeliveryWeek();
 
-            return 0D;
-        }
-
-        /*
-         * 最低保証はファーマーLv.10以上のみ
-         */
-        if (!canUseGuarantee(uuid)) {
-            return 0D;
-        }
-
-        Double basePrice =
-                GUARANTEE_PRICES.get(material);
-
-        if (basePrice == null
-                || basePrice <= 0D) {
-
-            return 0D;
-        }
-
-        int level =
-                jobManager.getJobLevel(
-                        uuid,
-                        JobType.FARMER
-                );
-
-        if (level >= GUARANTEE_PRICE_UP_LEVEL) {
-
-            return basePrice
-                    * GUARANTEE_PRICE_MULTIPLIER;
-        }
-
-        return basePrice;
+        return deliveryCounts
+                .getOrDefault(uuid, Map.of())
+                .getOrDefault(material, 0);
     }
 
-    public synchronized double sellToGuarantee(
-            UUID uuid,
-            ItemStack item
+    /**
+     * 納品を実行する
+     *
+     * @return 納品できた個数（0なら不可）
+     */
+    public synchronized int deliver(
+            Player player,
+            DeliveryRequest request
     ) {
 
-        if (uuid == null
-                || item == null
-                || item.getType().isAir()) {
+        refreshDeliveryWeek();
 
-            return 0D;
+        UUID uuid = player.getUniqueId();
+
+        int already =
+                getDelivered(uuid, request.material());
+
+        int remaining =
+                request.cap() - already;
+
+        if (remaining <= 0) {
+            return 0;
         }
 
-        if (!canUseGuarantee(uuid)) {
-            return 0D;
+        // 所持数を数える（通常品のみ：メタ付きは対象外）
+        PlayerInventory inventory =
+                player.getInventory();
+
+        int held = 0;
+
+        for (ItemStack item : inventory.getContents()) {
+
+            if (item != null
+                    && item.getType() == request.material()
+                    && !item.hasItemMeta()) {
+
+                held += item.getAmount();
+            }
         }
 
-        Player player =
-                plugin.getServer()
-                        .getPlayer(uuid);
-
-        if (player == null) {
-            return 0D;
-        }
-
-        Material material =
-                item.getType();
-
-        if (!isFarmerItem(material)
-                || !hasGuaranteePrice(material)) {
-
-            return 0D;
-        }
-
-        int amount =
-                item.getAmount();
+        int amount = Math.min(held, remaining);
 
         if (amount <= 0) {
-            return 0D;
+            return 0;
         }
 
-        double unitPrice =
-                getGuaranteePrice(
-                        uuid,
-                        material
-                );
-
-        if (unitPrice <= 0D
-                || Double.isNaN(unitPrice)
-                || Double.isInfinite(unitPrice)) {
-
-            return 0D;
-        }
-
-        double totalPrice =
-                unitPrice * amount;
-
-        if (Double.isNaN(totalPrice)
-                || Double.isInfinite(totalPrice)
-                || totalPrice <= 0D) {
-
-            return 0D;
-        }
-
-        ItemStack target =
-                item.clone();
-
-        target.setAmount(amount);
-
-        boolean removed =
-                removeItems(
-                        player.getInventory(),
-                        target
-                );
-
-        if (!removed) {
-            return 0D;
-        }
-
-        economy.deposit(
-                uuid,
-                totalPrice
+        inventory.removeItem(
+                new ItemStack(request.material(), amount)
         );
 
-        return totalPrice;
+        double paid = amount * request.price();
+
+        economy.deposit(uuid, paid);
+
+        deliveryCounts
+                .computeIfAbsent(uuid, k -> new HashMap<>())
+                .merge(request.material(), amount, Integer::sum);
+
+        saveDeliveries();
+
+        return amount;
     }
 
-    public synchronized double sellHeldItemToGuarantee(
-            UUID uuid
-    ) {
+    /**
+     * 週が変わっていたら納品データをリセット
+     */
+    private void refreshDeliveryWeek() {
 
-        if (uuid == null) {
-            return 0D;
+        String week = currentDeliveryWeek();
+
+        if (!week.equals(deliveryWeek)) {
+
+            deliveryWeek = week;
+            deliveryCounts.clear();
+            saveDeliveries();
         }
-
-        Player player =
-                plugin.getServer()
-                        .getPlayer(uuid);
-
-        if (player == null) {
-            return 0D;
-        }
-
-        ItemStack held =
-                player.getInventory()
-                        .getItemInMainHand();
-
-        if (held == null
-                || held.getType().isAir()) {
-
-            return 0D;
-        }
-
-        return sellToGuarantee(
-                uuid,
-                held.clone()
-        );
     }
 
-    public boolean hasGuaranteePriceBonus(
-            UUID uuid
-    ) {
+    public synchronized void saveDeliveries() {
 
-        if (uuid == null) {
-            return false;
+        YamlConfiguration config =
+                new YamlConfiguration();
+
+        config.set("week", deliveryWeek);
+
+        for (Map.Entry<UUID, Map<Material, Integer>> playerEntry
+                : deliveryCounts.entrySet()) {
+
+            for (Map.Entry<Material, Integer> entry
+                    : playerEntry.getValue().entrySet()) {
+
+                config.set(
+                        "counts."
+                                + playerEntry.getKey()
+                                + "."
+                                + entry.getKey().name(),
+                        entry.getValue()
+                );
+            }
         }
 
-        if (jobManager.getJob(uuid)
-                != JobType.FARMER) {
+        try {
 
-            return false;
+            config.save(deliveryFile);
+
+        } catch (IOException ignored) {
+        }
+    }
+
+    public synchronized void loadDeliveries() {
+
+        deliveryWeek = currentDeliveryWeek();
+        deliveryCounts.clear();
+
+        if (!deliveryFile.exists()) {
+            return;
         }
 
-        return jobManager.getJobLevel(
-                uuid,
-                JobType.FARMER
-        ) >= GUARANTEE_PRICE_UP_LEVEL;
+        YamlConfiguration config =
+                YamlConfiguration.loadConfiguration(deliveryFile);
+
+        // 週が違うデータは捨てる
+        if (!deliveryWeek.equals(config.getString("week"))) {
+            return;
+        }
+
+        ConfigurationSection section =
+                config.getConfigurationSection("counts");
+
+        if (section == null) {
+            return;
+        }
+
+        for (String uuidText : section.getKeys(false)) {
+
+            UUID uuid;
+
+            try {
+                uuid = UUID.fromString(uuidText);
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+
+            ConfigurationSection playerSection =
+                    section.getConfigurationSection(uuidText);
+
+            if (playerSection == null) {
+                continue;
+            }
+
+            Map<Material, Integer> map = new HashMap<>();
+
+            for (String materialName : playerSection.getKeys(false)) {
+
+                Material material =
+                        Material.getMaterial(materialName);
+
+                if (material != null) {
+                    map.put(
+                            material,
+                            playerSection.getInt(materialName)
+                    );
+                }
+            }
+
+            deliveryCounts.put(uuid, map);
+        }
     }
 
     /*

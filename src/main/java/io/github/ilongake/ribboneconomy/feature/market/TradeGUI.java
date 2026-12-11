@@ -27,9 +27,9 @@ public class TradeGUI {
             ChatColor.YELLOW
                     + "📦 自分の出品";
 
-    public static final String GUARANTEE_TITLE =
-            ChatColor.GOLD
-                    + "🏪 最低保証売買";
+    public static final String DELIVERY_TITLE =
+            ChatColor.BLUE
+                    + "📦 今週の納品";
 
     private final TradeManager tradeManager;
 
@@ -77,7 +77,7 @@ public class TradeGUI {
 
                         ChatColor.GRAY
                                 + "プレイヤーが出品した"
-                                + "農作物を購入できます。",
+                                + "アイテムを購入できます。",
 
                         "",
 
@@ -112,8 +112,11 @@ public class TradeGUI {
 
                         "",
 
-                        ChatColor.GREEN
-                                + "✔ 出品可能",
+                        tradeManager.canSell(player.getUniqueId())
+                                ? ChatColor.GREEN
+                                  + "✔ 出品可能"
+                                : ChatColor.RED
+                                  + "🔒 出品は合計レベル50以上",
 
                         "",
 
@@ -134,7 +137,7 @@ public class TradeGUI {
         inventory.setItem(
                 15,
                 createItem(
-                        Material.WHEAT,
+                        Material.SHULKER_BOX,
 
                         ChatColor.GREEN
                                 + "物を出品",
@@ -142,6 +145,14 @@ public class TradeGUI {
                         ChatColor.GRAY
                                 + "手持ちの物を"
                                 + "マーケットへ出品します。",
+
+                        "",
+
+                        tradeManager.canSell(player.getUniqueId())
+                                ? ChatColor.GREEN
+                                  + "✔ 合計レベル50以上"
+                                : ChatColor.RED
+                                  + "🔒 合計レベル50以上で解放",
 
                         "",
 
@@ -156,56 +167,24 @@ public class TradeGUI {
          * ======================================================
          */
 
-        if (tradeManager.canUseGuarantee(
-                player.getUniqueId()
-        )) {
+        inventory.setItem(
+                20,
+                createItem(
+                        Material.BARREL,
 
-            inventory.setItem(
-                    22,
-                    createItem(
-                            Material.GOLD_INGOT,
+                        ChatColor.AQUA
+                                + "📦 今週の納品",
 
-                            ChatColor.GOLD
-                                    + "🏪 最低保証売買",
+                        ChatColor.GRAY
+                                + "週替わりの注文に納品して"
+                                + "お金がもらえます。",
 
-                            ChatColor.GRAY
-                                    + "農作物をシステムへ"
-                                    + "売却できます。",
+                        "",
 
-                            "",
-
-                            ChatColor.GREEN
-                                    + "✔ ファーマーLv.10以上",
-
-                            "",
-
-                            ChatColor.YELLOW
-                                    + "クリックして開く"
-                    )
-            );
-
-        } else {
-
-            inventory.setItem(
-                    22,
-                    createItem(
-                            Material.BARRIER,
-
-                            ChatColor.RED
-                                    + "🔒 最低保証売買",
-
-                            ChatColor.GRAY
-                                    + "農作物をシステムへ"
-                                    + "売却できます。",
-
-                            "",
-
-                            ChatColor.RED
-                                    + "ファーマーLv.10以上で"
-                                    + "利用できます。"
-                    )
-            );
-        }
+                        ChatColor.YELLOW
+                                + "クリックして開く"
+                )
+        );
 
         player.openInventory(inventory);
     }
@@ -215,6 +194,113 @@ public class TradeGUI {
      * ユーザー間マーケット
      * ==========================================================
      */
+
+    /*
+     * ==========================================================
+     * 今週の納品
+     * ==========================================================
+     */
+
+    public void openDelivery(
+            Player player
+    ) {
+
+        List<TradeManager.DeliveryRequest> requests =
+                tradeManager.getWeeklyRequests();
+
+        Inventory inventory =
+                Bukkit.createInventory(
+                        null,
+                        27,
+                        DELIVERY_TITLE
+                );
+
+        fillBorder(inventory);
+
+        int[] slots = {11, 13, 15};
+
+        for (int i = 0; i < requests.size(); i++) {
+
+            TradeManager.DeliveryRequest request =
+                    requests.get(i);
+
+            int delivered =
+                    tradeManager.getDelivered(
+                            player.getUniqueId(),
+                            request.material()
+                    );
+
+            int remaining =
+                    request.cap() - delivered;
+
+            // 所持数（通常品のみ）
+            int held = 0;
+
+            for (ItemStack item
+                    : player.getInventory().getContents()) {
+
+                if (item != null
+                        && item.getType() == request.material()
+                        && !item.hasItemMeta()) {
+
+                    held += item.getAmount();
+                }
+            }
+
+            inventory.setItem(
+                    slots[i],
+                    createItem(
+                            request.material(),
+
+                            ChatColor.AQUA
+                                    + request.material().name(),
+
+                            ChatColor.GRAY
+                                    + "単価: "
+                                    + ChatColor.GOLD
+                                    + (long) request.price()
+                                    + "円",
+
+                            ChatColor.GRAY
+                                    + "納品済み: "
+                                    + delivered
+                                    + " / "
+                                    + request.cap(),
+
+                            ChatColor.GRAY
+                                    + "あと納品できる: "
+                                    + remaining,
+
+                            ChatColor.GRAY
+                                    + "所持数: "
+                                    + held,
+
+                            "",
+
+                            remaining <= 0
+                                    ? ChatColor.RED
+                                      + "今週は上限です"
+                                    : ChatColor.YELLOW
+                                      + "クリックでまとめて納品"
+                    )
+            );
+        }
+
+        inventory.setItem(
+                22,
+                createItem(
+                        Material.ARROW,
+
+                        ChatColor.RED
+                                + "戻る",
+
+                        ChatColor.GRAY
+                                + "マーケットに戻ります。"
+                )
+        );
+
+        player.openInventory(inventory);
+    }
 
     public void openMarket(
             Player player
@@ -266,6 +352,11 @@ public class TradeGUI {
                                     lore
                             );
                 }
+
+                appendShulkerContents(
+                        lore,
+                        display
+                );
 
                 lore.add("");
 
@@ -446,6 +537,11 @@ public class TradeGUI {
                             );
                 }
 
+                appendShulkerContents(
+                        lore,
+                        display
+                );
+
                 lore.add("");
 
                 lore.add(
@@ -504,236 +600,6 @@ public class TradeGUI {
 
         inventory.setItem(
                 49,
-                createItem(
-                        Material.BARRIER,
-
-                        ChatColor.RED
-                                + "戻る",
-
-                        ChatColor.GRAY
-                                + "メインメニューへ戻る"
-                )
-        );
-
-        player.openInventory(inventory);
-    }
-
-    /*
-     * ==========================================================
-     * 最低保証売買
-     * ==========================================================
-     */
-
-    public void openGuarantee(
-            Player player
-    ) {
-
-        /*
-         * 最低保証は
-         * ファーマーLv.10以上のみ。
-         */
-
-        if (!tradeManager.canUseGuarantee(
-                player.getUniqueId()
-        )) {
-
-            player.sendMessage(
-                    ChatColor.RED
-                            + "最低保証売買は"
-                            + "ファーマーLv.10以上で利用できます。"
-            );
-
-            return;
-        }
-
-        Inventory inventory =
-                Bukkit.createInventory(
-                        null,
-                        27,
-                        GUARANTEE_TITLE
-                );
-
-        ItemStack border =
-                createItem(
-                        Material.YELLOW_STAINED_GLASS_PANE,
-                        " "
-                );
-
-        for (int i = 0; i < 27; i++) {
-
-            if (i == 13
-                    || i == 22) {
-
-                continue;
-            }
-
-            inventory.setItem(
-                    i,
-                    border
-            );
-        }
-
-        /*
-         * メインハンド
-         */
-
-        ItemStack held =
-                player.getInventory()
-                        .getItemInMainHand();
-
-        if (held == null
-                || held.getType().isAir()) {
-
-            inventory.setItem(
-                    13,
-                    createItem(
-                            Material.BARRIER,
-
-                            ChatColor.RED
-                                    + "売却するアイテムがありません",
-
-                            ChatColor.GRAY
-                                    + "メインハンドに"
-                                    + "農作物を持ってください。"
-                    )
-            );
-
-        } else {
-
-            Material material =
-                    held.getType();
-
-            double price =
-                    tradeManager.getGuaranteePrice(
-                            player.getUniqueId(),
-                            material
-                    );
-
-            if (price > 0D) {
-
-                int amount =
-                        held.getAmount();
-
-                double total =
-                        price * amount;
-
-                List<String> lore =
-                        new ArrayList<>();
-
-                lore.add(
-                        ChatColor.GRAY
-                                + "現在の個数: "
-                                + ChatColor.WHITE
-                                + amount
-                                + "個"
-                );
-
-                lore.add("");
-
-                lore.add(
-                        ChatColor.GOLD
-                                + "最低保証価格: "
-                                + ChatColor.WHITE
-                                + formatPrice(price)
-                                + "円 / 1個"
-                );
-
-                lore.add(
-                        ChatColor.GREEN
-                                + "売却額: "
-                                + ChatColor.WHITE
-                                + formatPrice(total)
-                                + "円"
-                );
-
-                lore.add("");
-
-                if (tradeManager.hasGuaranteePriceBonus(
-                        player.getUniqueId()
-                )) {
-
-                    lore.add(
-                            ChatColor.GOLD
-                                    + "★ Lv.40ボーナス適用中"
-                    );
-
-                    lore.add(
-                            ChatColor.YELLOW
-                                    + "最低保証価格 ×1.25"
-                    );
-
-                    lore.add("");
-                }
-
-                lore.add(
-                        ChatColor.YELLOW
-                                + "クリックして売却"
-                );
-
-                inventory.setItem(
-                        13,
-                        createItem(
-                                material,
-
-                                ChatColor.GREEN
-                                        + "🏪 "
-                                        + getMaterialName(material),
-
-                                lore.toArray(
-                                        new String[0]
-                                )
-                        )
-                );
-
-            } else {
-
-                inventory.setItem(
-                        13,
-                        createItem(
-                                Material.BARRIER,
-
-                                ChatColor.RED
-                                        + "売却できません",
-
-                                ChatColor.GRAY
-                                        + "このアイテムは"
-                                        + "最低保証売買の"
-                                        + "対象外です。"
-                        )
-                );
-            }
-        }
-
-        /*
-         * 説明
-         */
-
-        inventory.setItem(
-                4,
-                createItem(
-                        Material.GOLD_INGOT,
-
-                        ChatColor.GOLD
-                                + "🏪 最低保証売買",
-
-                        ChatColor.GRAY
-                                + "システムが一定価格以上で"
-                                + "農作物を買い取ります。",
-
-                        "",
-
-                        ChatColor.YELLOW
-                                + "メインハンドのアイテムを"
-                                + "クリックして売却"
-                )
-        );
-
-        /*
-         * 戻る
-         */
-
-        inventory.setItem(
-                22,
                 createItem(
                         Material.BARRIER,
 
@@ -856,94 +722,126 @@ public class TradeGUI {
 
     /*
      * ==========================================================
-     * アイテム名
+     * シュルカーボックスの中身表示
      * ==========================================================
      */
 
-    private String getMaterialName(
-            Material material
+    /**
+     * 出品アイテムがシュルカーボックスなら、
+     * 中身の一覧を lore に追加する（購入者向け表示）。
+     */
+    private void appendShulkerContents(
+            List<String> lore,
+            ItemStack item
     ) {
 
-        return switch (material) {
+        List<ItemStack> contents =
+                TradeManager.getShulkerContents(item);
 
-            case WHEAT ->
-                    "小麦";
+        if (contents.isEmpty()) {
+            return;
+        }
 
-            case WHEAT_SEEDS ->
-                    "小麦の種";
+        /*
+         * 同種アイテムをまとめて数える
+         */
+        List<ItemStack> kinds =
+                new ArrayList<>();
 
-            case CARROT ->
-                    "ニンジン";
+        List<Integer> counts =
+                new ArrayList<>();
 
-            case POTATO ->
-                    "ジャガイモ";
+        for (ItemStack content : contents) {
 
-            case BEETROOT ->
-                    "ビートルート";
+            int index = -1;
 
-            case BEETROOT_SEEDS ->
-                    "ビートルートの種";
+            for (int i = 0; i < kinds.size(); i++) {
 
-            case NETHER_WART ->
-                    "ネザーウォート";
+                ItemStack kind =
+                        kinds.get(i);
 
-            case PUMPKIN ->
-                    "カボチャ";
+                ItemStack single =
+                        content.clone();
 
-            case PUMPKIN_SEEDS ->
-                    "カボチャの種";
+                single.setAmount(1);
 
-            case MELON ->
-                    "スイカ";
+                ItemStack kindSingle =
+                        kind.clone();
 
-            case MELON_SLICE ->
-                    "スイカの薄切り";
+                kindSingle.setAmount(1);
 
-            case MELON_SEEDS ->
-                    "スイカの種";
+                if (kindSingle.isSimilar(single)) {
+                    index = i;
+                    break;
+                }
+            }
 
-            case SUGAR_CANE ->
-                    "サトウキビ";
+            if (index >= 0) {
 
-            case COCOA_BEANS ->
-                    "カカオ豆";
+                counts.set(
+                        index,
+                        counts.get(index) + content.getAmount()
+                );
 
-            case CACTUS ->
-                    "サボテン";
+            } else {
 
-            case SWEET_BERRIES ->
-                    "スイートベリー";
+                kinds.add(content.clone());
+                counts.add(content.getAmount());
+            }
+        }
 
-            case GLOW_BERRIES ->
-                    "グロウベリー";
+        lore.add("");
 
-            case RED_MUSHROOM ->
-                    "赤色のキノコ";
+        lore.add(
+                ChatColor.AQUA
+                        + "📦 中身:"
+        );
 
-            case BROWN_MUSHROOM ->
-                    "茶色のキノコ";
+        int shown = 0;
 
-            case KELP ->
-                    "昆布";
+        for (int i = 0; i < kinds.size(); i++) {
 
-            case DRIED_KELP ->
-                    "乾燥した昆布";
+            if (shown >= 10) {
 
-            case BAMBOO ->
-                    "竹";
+                lore.add(
+                        ChatColor.GRAY
+                                + "…他 "
+                                + (kinds.size() - shown)
+                                + " 種"
+                );
 
-            case TORCHFLOWER ->
-                    "トーチフラワー";
+                break;
+            }
 
-            case TORCHFLOWER_SEEDS ->
-                    "トーチフラワーの種";
+            ItemStack kind =
+                    kinds.get(i);
 
-            case PITCHER_POD ->
-                    "ウツボカズラのさや";
+            String name;
 
-            default ->
-                    material.name();
-        };
+            if (kind.hasItemMeta()
+                    && kind.getItemMeta() != null
+                    && kind.getItemMeta().hasDisplayName()) {
+
+                name = kind.getItemMeta().getDisplayName();
+
+            } else {
+
+                name = ChatColor.WHITE
+                        + kind.getType().name();
+            }
+
+            lore.add(
+                    ChatColor.GRAY
+                            + "・ "
+                            + name
+                            + ChatColor.GRAY
+                            + " × "
+                            + ChatColor.WHITE
+                            + counts.get(i)
+            );
+
+            shown++;
+        }
     }
 
     /*

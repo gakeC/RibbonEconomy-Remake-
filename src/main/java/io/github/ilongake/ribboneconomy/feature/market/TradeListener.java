@@ -123,11 +123,11 @@ public class TradeListener implements Listener {
             }
 
             /*
-             * 最低保証売買
+             * 今週の納品
              */
-            if (slot == 22) {
+            if (slot == 20) {
 
-                openGuarantee(player);
+                tradeGUI.openDelivery(player);
 
                 return;
             }
@@ -140,6 +140,108 @@ public class TradeListener implements Listener {
          * ユーザー間マーケット
          * ======================================================
          */
+
+        /*
+         * ======================================================
+         * 今週の納品
+         * ======================================================
+         */
+
+        if (title.equals(TradeGUI.DELIVERY_TITLE)) {
+
+            event.setCancelled(true);
+
+            if (slot < 0) {
+                return;
+            }
+
+            /*
+             * 戻る
+             */
+            if (slot == 22) {
+
+                tradeGUI.openMainMenu(player);
+
+                return;
+            }
+
+            int index =
+                    switch (slot) {
+                        case 11 -> 0;
+                        case 13 -> 1;
+                        case 15 -> 2;
+                        default -> -1;
+                    };
+
+            if (index < 0) {
+                return;
+            }
+
+            List<TradeManager.DeliveryRequest> requests =
+                    tradeManager.getWeeklyRequests();
+
+            if (index >= requests.size()) {
+                return;
+            }
+
+            TradeManager.DeliveryRequest request =
+                    requests.get(index);
+
+            int deliveredBefore =
+                    tradeManager.getDelivered(
+                            player.getUniqueId(),
+                            request.material()
+                    );
+
+            if (deliveredBefore >= request.cap()) {
+
+                player.sendMessage(
+                        ChatColor.RED
+                                + "その品目は今週の上限に"
+                                + "達しています。"
+                );
+
+                return;
+            }
+
+            int amount =
+                    tradeManager.deliver(
+                            player,
+                            request
+                    );
+
+            if (amount <= 0) {
+
+                player.sendMessage(
+                        ChatColor.RED
+                                + "納品できるアイテムを"
+                                + "持っていません。"
+                );
+
+                return;
+            }
+
+            player.sendMessage(
+                    ChatColor.GREEN
+                            + "納品完了！ "
+                            + request.material().name()
+                            + " ×" + amount
+                            + " で "
+                            + (long) (amount * request.price())
+                            + "円 を受け取りました。"
+            );
+
+            player.playSound(
+                    player.getLocation(),
+                    org.bukkit.Sound.ENTITY_VILLAGER_YES,
+                    1.0f,
+                    1.0f
+            );
+
+            tradeGUI.openDelivery(player);
+
+            return;
+        }
 
         if (title.equals(TradeGUI.MARKET_TITLE)) {
 
@@ -260,61 +362,6 @@ public class TradeListener implements Listener {
 
             return;
         }
-
-        /*
-         * ======================================================
-         * 最低保証売買
-         * ======================================================
-         */
-
-        if (title.equals(TradeGUI.GUARANTEE_TITLE)) {
-
-            event.setCancelled(true);
-
-            /*
-             * GUI外クリック
-             */
-            if (slot < 0) {
-                return;
-            }
-
-            /*
-             * ==================================================
-             * 売却ボタン
-             *
-             * 13番だけを売却ボタンとして扱う
-             * ==================================================
-             */
-
-            if (slot == 13) {
-
-                sellHeldItem(player);
-
-                return;
-            }
-
-            /*
-             * ==================================================
-             * 戻る
-             * ==================================================
-             */
-
-            if (slot == 22) {
-
-                tradeGUI.openMainMenu(player);
-
-                return;
-            }
-
-            /*
-             * その他のスロット
-             *
-             * 黄色ガラス等をクリックしても
-             * 売却されない。
-             */
-
-            return;
-        }
     }
 
     /*
@@ -333,199 +380,10 @@ public class TradeListener implements Listener {
 
         if (title.equals(TradeGUI.MAIN_TITLE)
                 || title.equals(TradeGUI.MARKET_TITLE)
-                || title.equals(TradeGUI.MY_TRADES_TITLE)
-                || title.equals(TradeGUI.GUARANTEE_TITLE)) {
+                || title.equals(TradeGUI.MY_TRADES_TITLE)) {
 
             event.setCancelled(true);
         }
-    }
-
-    /*
-     * ==========================================================
-     * 最低保証GUIを開く
-     * ==========================================================
-     */
-
-    private void openGuarantee(
-            Player player
-    ) {
-        tradeGUI.openGuarantee(player);
-    }
-
-    /*
-     * ==========================================================
-     * 最低保証売却
-     * ==========================================================
-     */
-
-    private void sellHeldItem(
-            Player player
-    ) {
-
-        UUID uuid =
-                player.getUniqueId();
-
-
-        /*
-         * ======================================================
-         * メインハンド確認
-         * ======================================================
-         */
-
-        ItemStack held =
-                player.getInventory()
-                        .getItemInMainHand();
-
-        if (held == null
-                || held.getType().isAir()) {
-
-            player.sendMessage(
-                    ChatColor.RED
-                            + "メインハンドに"
-                            + "売却する農作物を持ってください。"
-            );
-
-            return;
-        }
-
-        /*
-         * ======================================================
-         * 売却前の情報を保存
-         *
-         * Managerがアイテムを削除した後でも、
-         * 表示用の情報を失わないようにする。
-         * ======================================================
-         */
-
-        ItemStack sellingItem =
-                held.clone();
-
-        int amount =
-                sellingItem.getAmount();
-
-        /*
-         * ======================================================
-         * 最低保証価格確認
-         * ======================================================
-         */
-
-        double unitPrice =
-                tradeManager.getGuaranteePrice(
-                        uuid,
-                        sellingItem.getType()
-                );
-
-        /*
-         * 対象外
-         */
-        if (unitPrice <= 0D) {
-
-            player.sendMessage(
-                    ChatColor.RED
-                            + "このアイテムは"
-                            + "最低保証売買の対象外です。"
-            );
-
-            return;
-        }
-
-        /*
-         * ======================================================
-         * 売却
-         * ======================================================
-         */
-
-        double totalPrice =
-                tradeManager.sellHeldItemToGuarantee(
-                        uuid
-                );
-
-        /*
-         * ======================================================
-         * 売却失敗
-         * ======================================================
-         */
-
-        if (totalPrice <= 0D) {
-
-            player.sendMessage(
-                    ChatColor.RED
-                            + "売却に失敗しました。"
-            );
-
-            return;
-        }
-
-        /*
-         * ======================================================
-         * 売却成功
-         * ======================================================
-         */
-
-        player.sendMessage("");
-
-        player.sendMessage(
-                ChatColor.GREEN
-                        + "========== 最低保証売買 =========="
-        );
-
-        player.sendMessage(
-                ChatColor.YELLOW
-                        + "商品: "
-                        + ChatColor.WHITE
-                        + sellingItem.getType().name()
-        );
-
-        player.sendMessage(
-                ChatColor.YELLOW
-                        + "個数: "
-                        + ChatColor.WHITE
-                        + amount
-        );
-
-        player.sendMessage(
-                ChatColor.YELLOW
-                        + "1個あたり: "
-                        + ChatColor.WHITE
-                        + formatPrice(unitPrice)
-                        + "円"
-        );
-
-        player.sendMessage(
-                ChatColor.GREEN
-                        + "獲得金額: "
-                        + ChatColor.WHITE
-                        + formatPrice(totalPrice)
-                        + "円"
-        );
-
-        /*
-         * ======================================================
-         * Lv.40ボーナス表示
-         * ======================================================
-         */
-
-        if (tradeManager.hasGuaranteePriceBonus(uuid)) {
-
-            player.sendMessage(
-                    ChatColor.GOLD
-                            + "ファーマーLv.40ボーナス "
-                            + ChatColor.WHITE
-                            + "×1.25"
-                            + ChatColor.GOLD
-                            + " が適用されています。"
-            );
-        }
-
-        player.sendMessage("");
-
-        /*
-         * ======================================================
-         * GUI更新
-         * ======================================================
-         */
-
-        tradeGUI.openGuarantee(player);
     }
 
     /*
@@ -555,6 +413,23 @@ public class TradeListener implements Listener {
         }
 
         /*
+         * マーケット解放条件（全職業の合計レベル50以上）
+         */
+        if (!tradeManager.isUnlocked(uuid)) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "マーケット出品は"
+                            + "全職業の合計レベル50以上で"
+                            + "解放されます（現在：合計"
+                            + tradeManager.getTotalJobLevel(uuid)
+                            + "）"
+            );
+
+            return;
+        }
+
+        /*
          * ======================================================
          * メインハンド確認
          * ======================================================
@@ -570,7 +445,66 @@ public class TradeListener implements Listener {
             player.sendMessage(
                     ChatColor.RED
                             + "メインハンドに"
-                            + "出品する農作物を持ってください。"
+                            + "出品するアイテムを持ってください。"
+            );
+
+            return;
+        }
+
+        /*
+         * ショップ購入品は出品不可
+         */
+        if (tradeManager.isShopPurchased(hand)) {
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "ショップで買ったアイテムは"
+                            + "マーケットに出品できません。"
+            );
+
+            return;
+        }
+
+        /*
+         * ======================================================
+         * 腐った肉は固定価格で即出品
+         * （個数・価格の入力なし、マーケットに並ぶ）
+         * ======================================================
+         */
+
+        if (hand.getType() == Material.ROTTEN_FLESH) {
+
+            player.closeInventory();
+
+            TradeManager.Trade fleshTrade =
+                    tradeManager.createTrade(
+                            uuid,
+                            new ItemStack(
+                                    Material.ROTTEN_FLESH,
+                                    TradeManager.FLESH_UNIT_AMOUNT
+                            ),
+                            TradeManager.FLESH_UNIT_PRICE
+                    );
+
+            if (fleshTrade == null) {
+
+                player.sendMessage(
+                        ChatColor.RED
+                                + "腐った肉が"
+                                + TradeManager.FLESH_UNIT_AMOUNT
+                                + "個必要です。"
+                );
+
+                return;
+            }
+
+            player.sendMessage(
+                    ChatColor.GREEN
+                            + "腐った肉 "
+                            + TradeManager.FLESH_UNIT_AMOUNT
+                            + "個 を "
+                            + (long) TradeManager.FLESH_UNIT_PRICE
+                            + "円 で出品しました！"
             );
 
             return;
@@ -604,7 +538,7 @@ public class TradeListener implements Listener {
 
         player.sendMessage(
                 ChatColor.GREEN
-                        + "========== 農作物出品 =========="
+                        + "========== 出品 =========="
         );
 
         player.sendMessage(
@@ -953,6 +887,26 @@ public class TradeListener implements Listener {
         tradeItem.setAmount(
                 session.getAmount()
         );
+
+        /*
+         * シュルカーボックスの中身に出品禁止アイテムが
+         * 入っていれば出品不可
+         */
+        if (TradeManager.isShulkerBox(current.getType())
+                && TradeManager.containsUnlistableItem(current)) {
+
+            sessions.remove(uuid);
+
+            player.sendMessage(
+                    ChatColor.RED
+                            + "出品できないアイテムが"
+                            + "入っているため、"
+                            + "このシュルカーボックスは"
+                            + "出品できません。"
+            );
+
+            return;
+        }
 
         /*
          * ======================================================

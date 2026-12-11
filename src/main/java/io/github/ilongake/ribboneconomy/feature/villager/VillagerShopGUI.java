@@ -112,6 +112,23 @@ public class VillagerShopGUI {
 
 
             /*
+             * 衰弱の弓（特殊武器）
+             *
+             * 目印: 衰弱の弓販売追加済み（NPCショップ版）
+             *
+             * 実物は SpecialWeapon プラグインの
+             * 正規品が購入時に渡される。
+             * 価格は VillagerShopListener 側と
+             * 合わせること。
+             */
+
+            inventory.setItem(
+                    0,
+                    createWitherBowItem()
+            );
+
+
+            /*
              * ネザライトインゴット
              */
 
@@ -277,6 +294,75 @@ public class VillagerShopGUI {
                                     price
                             )
                                     + "円",
+
+                            "",
+
+                            ChatColor.GREEN
+                                    + "クリックして購入"
+                    )
+            );
+
+
+            item.setItemMeta(
+                    meta
+            );
+        }
+
+
+        return item;
+    }
+
+
+    /*
+     * =========================
+     * 衰弱の弓（特殊武器）作成
+     *
+     * 目印: 衰弱の弓販売追加済み（NPCショップ版）
+     *
+     * これは展示用アイテム。
+     * 購入時は SpecialWeapon の
+     * 正規品が渡される。
+     * =========================
+     */
+
+    private static ItemStack createWitherBowItem() {
+
+        ItemStack item =
+                new ItemStack(
+                        Material.BOW
+                );
+
+
+        ItemMeta meta =
+                item.getItemMeta();
+
+
+        if (meta != null) {
+
+            meta.setDisplayName(
+                    ChatColor.LIGHT_PURPLE
+                            + "衰弱の弓"
+            );
+
+
+            meta.setLore(
+                    List.of(
+
+                            ChatColor.GOLD
+                                    + "価格: "
+                                    + String.format(
+                                    "%,.0f",
+                                    500_000.0
+                            )
+                                    + "円",
+
+                            "",
+
+                            ChatColor.RED
+                                    + "特殊武器: 使えるのは弓使いロールのみ",
+
+                            ChatColor.RED
+                                    + "他のロールでは使用できません",
 
                             "",
 
